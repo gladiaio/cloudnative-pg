@@ -88,6 +88,15 @@ func (r *PoolerReconciler) updatePoolerStatus(
 		updatedStatus.Secrets.ServerTLS = apiv1.SecretVersion{}
 	}
 
+	if resources.PostgresURISecret != nil {
+		updatedStatus.Secrets.PostgresURI = apiv1.SecretVersion{
+			Name:    resources.PostgresURISecret.Name,
+			Version: resources.PostgresURISecret.ResourceVersion,
+		}
+	} else {
+		updatedStatus.Secrets.PostgresURI = apiv1.SecretVersion{}
+	}
+
 	if resources.Deployment != nil {
 		updatedStatus.Instances = resources.Deployment.Status.Replicas
 	}

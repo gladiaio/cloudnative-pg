@@ -1368,7 +1368,7 @@ func (r *ClusterReconciler) createFieldIndexes(ctx context.Context, mgr ctrl.Man
 		&apiv1.Pooler{},
 		poolerClusterKey, func(rawObj client.Object) []string {
 			pooler := rawObj.(*apiv1.Pooler)
-			if pooler.Spec.Cluster.Name == "" {
+			if pooler.Spec.Cluster == nil || pooler.Spec.Cluster.Name == "" {
 				return nil
 			}
 
@@ -1476,7 +1476,7 @@ func (r *ClusterReconciler) getClustersForSecretsOrConfigMapsToClustersMapper(
 func (r *ClusterReconciler) mapPoolersToClusters() handler.MapFunc {
 	return func(ctx context.Context, obj client.Object) []reconcile.Request {
 		pooler, ok := obj.(*apiv1.Pooler)
-		if !ok || pooler.Spec.Cluster.Name == "" {
+		if !ok || pooler.Spec.Cluster == nil || pooler.Spec.Cluster.Name == "" {
 			return nil
 		}
 		var cluster apiv1.Cluster

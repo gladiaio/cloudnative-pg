@@ -67,7 +67,7 @@ func buildTestEnv() (client.WithWatch, *apiv1.Pooler) {
 			PgBouncer: &apiv1.PgBouncerSpec{
 				AuthQuerySecret: &apiv1.LocalObjectReference{Name: authQueryName},
 			},
-			Cluster: apiv1.LocalObjectReference{
+			Cluster: &apiv1.LocalObjectReference{
 				Name: "cluster",
 			},
 		},

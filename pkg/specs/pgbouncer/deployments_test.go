@@ -51,7 +51,7 @@ var _ = Describe("Deployment", func() {
 				Namespace: "test-namespace",
 			},
 			Spec: apiv1.PoolerSpec{
-				Cluster:   apiv1.LocalObjectReference{Name: "test-cluster"},
+				Cluster:   &apiv1.LocalObjectReference{Name: "test-cluster"},
 				Type:      apiv1.PoolerTypeRW,
 				Instances: ptr.To(int32(1)),
 				Template:  &apiv1.PodTemplateSpec{},

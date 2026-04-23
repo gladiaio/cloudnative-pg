@@ -238,7 +238,7 @@ var _ = Describe("unit test of pooler_update reconciliation logic", func() {
 				Namespace: namespace,
 			},
 			Spec: apiv1.PoolerSpec{
-				Cluster: apiv1.LocalObjectReference{
+				Cluster: &apiv1.LocalObjectReference{
 					Name: cluster.Name,
 				},
 				Type:               "rw",
@@ -348,8 +348,9 @@ var _ = Describe("unit test of pooler_update reconciliation logic", func() {
 		})
 
 		By("making sure it reconciles if differences from the living and expected service are present", func() {
-			previousName := cluster.Name
+			previousName := pooler.GetInstanceLabelName()
 			previousResourceVersion := res.Service.ResourceVersion
+			pooler.Spec.Cluster.Name = "new-name"
 			cluster.Name = "new-name"
 
 			err := env.poolerReconciler.reconcileService(ctx, pooler, res)
@@ -362,7 +363,7 @@ var _ = Describe("unit test of pooler_update reconciliation logic", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(previousResourceVersion).ToNot(Equal(svc.ResourceVersion))
 			Expect(expectedSVC.Labels[utils.ClusterLabelName]).ToNot(Equal(previousName))
-			Expect(expectedSVC.Labels[utils.ClusterLabelName]).To(Equal(cluster.Name))
+			Expect(expectedSVC.Labels[utils.ClusterLabelName]).To(Equal(pooler.GetInstanceLabelName()))
 		})
 	})
 

@@ -137,10 +137,17 @@ func (v *PoolerCustomValidator) getAdmissionWarnings(r *apiv1.Pooler) admission.
 	var warns admission.Warnings
 
 	if !r.IsAutomatedIntegration() {
-		poolerLog.Info("Pooler not automatically configured, manual configuration required",
-			"name", r.Name, "namespace", r.Namespace, "cluster", r.Spec.Cluster.Name)
-		warns = append(warns, fmt.Sprintf("The operator won't handle the Pooler %q integration with the Cluster %q (%q). "+
-			"Manually configure it as described in the docs.", r.Name, r.Spec.Cluster.Name, r.Namespace))
+		if r.IsClusterMode() {
+			poolerLog.Info("Pooler not automatically configured, manual configuration required",
+				"name", r.Name, "namespace", r.Namespace, "cluster", r.Spec.Cluster.Name)
+			warns = append(warns, fmt.Sprintf("The operator won't handle the Pooler %q integration with the Cluster %q (%q). "+
+				"Manually configure it as described in the docs.", r.Name, r.Spec.Cluster.Name, r.Namespace))
+		} else {
+			poolerLog.Info("Pooler not automatically configured, manual configuration required (URI mode)",
+				"name", r.Name, "namespace", r.Namespace)
+			warns = append(warns, fmt.Sprintf("The operator won't auto-configure PgBouncer for Pooler %q in namespace %q (URI mode). "+
+				"Set authQuery and the required secrets as described in the documentation.", r.Name, r.Namespace))
+		}
 	}
 
 	if r.Spec.PgBouncer != nil &&
@@ -218,19 +225,22 @@ func (v *PoolerCustomValidator) validatePgBouncer(r *apiv1.Pooler) field.ErrorLi
 	return result
 }
 
-func (v *PoolerCustomValidator) validateCluster(r *apiv1.Pooler) field.ErrorList {
+func (v *PoolerCustomValidator) validatePoolerTarget(r *apiv1.Pooler) field.ErrorList {
 	var result field.ErrorList
-	if r.Spec.Cluster.Name == "" {
-		result = append(result,
-			field.Invalid(
-				field.NewPath("spec", "cluster", "name"),
-				"", "must specify a cluster name"))
+	clusterMode := r.IsClusterMode()
+	uriMode := r.IsURIMode()
+	if (clusterMode && uriMode) || (!clusterMode && !uriMode) {
+		return append(result, field.Invalid(
+			field.NewPath("spec"), "",
+			"exactly one of spec.cluster.name (cluster mode) or spec.postgresUriSecret.name (URI mode) must be set",
+		))
 	}
-	if r.Spec.Cluster.Name == r.Name {
-		result = append(result,
-			field.Invalid(
+	if clusterMode && r.Spec.Cluster != nil {
+		if r.Spec.Cluster.Name == r.Name {
+			result = append(result, field.Invalid(
 				field.NewPath("metadata", "name"),
 				r.Name, "the pooler resource cannot have the same name of a cluster"))
+		}
 	}
 	return result
 }
@@ -239,7 +249,7 @@ func (v *PoolerCustomValidator) validateCluster(r *apiv1.Pooler) field.ErrorList
 // a list of errors
 func (v *PoolerCustomValidator) validate(r *apiv1.Pooler) (allErrs field.ErrorList) {
 	allErrs = append(allErrs, v.validatePgBouncer(r)...)
-	allErrs = append(allErrs, v.validateCluster(r)...)
+	allErrs = append(allErrs, v.validatePoolerTarget(r)...)
 	return allErrs
 }
 
@@ -251,7 +261,7 @@ func (v *PoolerCustomValidator) validatePgbouncerGenericParameters(r *apiv1.Pool
 		if !AllowedPgbouncerGenericConfigurationParameters.Has(param) {
 			result = append(result,
 				field.Invalid(
-					field.NewPath("spec", "cluster", "parameters"),
+					field.NewPath("spec", "pgbouncer", "parameters"),
 					param, "Invalid or reserved parameter"))
 		}
 	}

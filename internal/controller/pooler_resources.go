@@ -61,6 +61,9 @@ type poolerManagedResources struct {
 	// The referenced Cluster
 	Cluster *apiv1.Cluster
 
+	// The Secret with the backend postgres URI (URI mode)
+	PostgresURISecret *corev1.Secret
+
 	// The RBAC resources needed for the pooler instance manager
 	// to watch over the relative Pooler resource
 	ServiceAccount *corev1.ServiceAccount
@@ -76,11 +79,25 @@ func (r *PoolerReconciler) getManagedResources(
 ) (result *poolerManagedResources, err error) {
 	result = &poolerManagedResources{}
 
-	// Get the referenced cluster
-	result.Cluster, err = getClusterOrNil(
-		ctx, r.Client, client.ObjectKey{Name: pooler.Spec.Cluster.Name, Namespace: pooler.Namespace})
-	if err != nil {
-		return nil, err
+	// Get the referenced cluster (not used in URI / standalone mode)
+	if pooler.IsClusterMode() {
+		result.Cluster, err = getClusterOrNil(
+			ctx, r.Client, client.ObjectKey{Name: pooler.Spec.Cluster.Name, Namespace: pooler.Namespace})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// In URI mode, the backend is defined by a Secret holding a connection string
+	if pooler.IsURIMode() {
+		result.PostgresURISecret, err = getSecretOrNil(
+			ctx, r.Client, client.ObjectKey{
+				Name:      pooler.GetPostgresURISecretName(),
+				Namespace: pooler.Namespace,
+			})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Get the auth query secret if any

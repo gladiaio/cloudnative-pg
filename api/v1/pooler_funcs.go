@@ -19,7 +19,46 @@ SPDX-License-Identifier: Apache-2.0
 
 package v1
 
-import corev1 "k8s.io/api/core/v1"
+import (
+	corev1 "k8s.io/api/core/v1"
+)
+
+// IsClusterMode returns true when the Pooler targets a CloudNativePG Cluster
+// (spec.cluster.name is set). Mutually exclusive with IsURIMode.
+func (in *Pooler) IsClusterMode() bool {
+	return in.Spec.Cluster != nil && in.Spec.Cluster.Name != ""
+}
+
+// IsURIMode returns true when the Pooler uses a Secret-held PostgreSQL URI and
+// no Cluster resource. Mutually exclusive with IsClusterMode.
+func (in *Pooler) IsURIMode() bool {
+	return in.Spec.PostgresURISecret != nil && in.Spec.PostgresURISecret.Name != ""
+}
+
+// GetPostgresURISecretName returns the Secret name for the backend URI, or "" if not in URI mode.
+func (in *Pooler) GetPostgresURISecretName() string {
+	if in.Spec.PostgresURISecret == nil {
+		return ""
+	}
+	return in.Spec.PostgresURISecret.Name
+}
+
+// GetPostgresURISecretKey returns the data key for the connection URI. Default: "uri".
+func (in *Pooler) GetPostgresURISecretKey() string {
+	if in.Spec.PostgresURISecret != nil && in.Spec.PostgresURISecret.Key != "" {
+		return in.Spec.PostgresURISecret.Key
+	}
+	return DefaultPostgresURISecretKey
+}
+
+// GetInstanceLabelName returns the name used for app instance / cluster labels
+// (Cluster name in cluster mode, pooler name in URI mode).
+func (in *Pooler) GetInstanceLabelName() string {
+	if in.IsClusterMode() && in.Spec.Cluster != nil {
+		return in.Spec.Cluster.Name
+	}
+	return in.Name
+}
 
 // IsPaused returns whether all database should be paused or not.
 func (in PgBouncerSpec) IsPaused() bool {
@@ -32,8 +71,13 @@ func (in *Pooler) GetAuthQuerySecretName() string {
 	if in.Spec.PgBouncer != nil && in.Spec.PgBouncer.AuthQuerySecret != nil {
 		return in.Spec.PgBouncer.AuthQuerySecret.Name
 	}
-
-	return in.Spec.Cluster.Name + DefaultPgBouncerPoolerSecretSuffix
+	if in.IsURIMode() {
+		return in.Name + DefaultPgBouncerPoolerSecretSuffix
+	}
+	if in.Spec.Cluster != nil && in.Spec.Cluster.Name != "" {
+		return in.Spec.Cluster.Name + DefaultPgBouncerPoolerSecretSuffix
+	}
+	return in.Name + DefaultPgBouncerPoolerSecretSuffix
 }
 
 // GetServerTLSSecretName returns the specified server TLS secret name
@@ -46,14 +90,28 @@ func (in *Pooler) GetServerTLSSecretName() string {
 	return ""
 }
 
+// GetServerTLSSecretNameOrDefault returns the TLS secret for connecting PgBouncer
+// to PostgreSQL: explicit spec or the cluster's default server cert when a Cluster exists.
+func (in *Pooler) GetServerTLSSecretNameOrDefault(cluster *Cluster) string {
+	if in.GetServerTLSSecretName() != "" {
+		return in.GetServerTLSSecretName()
+	}
+	if cluster != nil {
+		return cluster.GetServerTLSSecretName()
+	}
+	return ""
+}
+
 // GetServerCASecretNameOrDefault returns the specified server CA secret name
 // for PgBouncer if provided or the default name otherwise.
 func (in *Pooler) GetServerCASecretNameOrDefault(cluster *Cluster) string {
 	if in.Spec.PgBouncer != nil && in.Spec.PgBouncer.ServerCASecret != nil {
 		return in.Spec.PgBouncer.ServerCASecret.Name
 	}
-
-	return cluster.GetServerCASecretName()
+	if cluster != nil {
+		return cluster.GetServerCASecretName()
+	}
+	return ""
 }
 
 // GetClientCASecretNameOrDefault returns the specified client CA secret name
@@ -62,8 +120,10 @@ func (in *Pooler) GetClientCASecretNameOrDefault(cluster *Cluster) string {
 	if in.Spec.PgBouncer != nil && in.Spec.PgBouncer.ClientCASecret != nil {
 		return in.Spec.PgBouncer.ClientCASecret.Name
 	}
-
-	return cluster.GetClientCASecretName()
+	if cluster != nil {
+		return cluster.GetClientCASecretName()
+	}
+	return ""
 }
 
 // GetClientTLSSecretNameOrDefault returns the specified client TLS secret name
@@ -72,8 +132,10 @@ func (in *Pooler) GetClientTLSSecretNameOrDefault(cluster *Cluster) string {
 	if in.Spec.PgBouncer != nil && in.Spec.PgBouncer.ClientTLSSecret != nil {
 		return in.Spec.PgBouncer.ClientTLSSecret.Name
 	}
-
-	return cluster.GetServerTLSSecretName()
+	if cluster != nil {
+		return cluster.GetServerTLSSecretName()
+	}
+	return ""
 }
 
 // GetAuthQuery returns the specified AuthQuery name for PgBouncer
@@ -87,8 +149,11 @@ func (in *Pooler) GetAuthQuery() string {
 }
 
 // IsAutomatedIntegration returns whether the Pooler integration with the
-// Cluster is automated or not.
+// Cluster is automated or not. URI mode (no Cluster) is never automated.
 func (in *Pooler) IsAutomatedIntegration() bool {
+	if in.IsURIMode() {
+		return false
+	}
 	if in.Spec.PgBouncer == nil {
 		return true
 	}

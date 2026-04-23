@@ -22,7 +22,9 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -31,6 +33,7 @@ import (
 	apiv1 "github.com/cloudnative-pg/cloudnative-pg/api/v1"
 	"github.com/cloudnative-pg/cloudnative-pg/pkg/certs"
 	"github.com/cloudnative-pg/cloudnative-pg/pkg/postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -82,7 +85,7 @@ const (
 
 	pgBouncerIniTemplateString = `
 [databases]
-* = host={{.Pooler.Spec.Cluster.Name}}-{{.Pooler.Spec.Type}}
+{{ .DatabasesLine }}
 
 [pgbouncer]
 pool_mode = {{ .Pooler.Spec.PgBouncer.PoolMode }}
@@ -206,6 +209,13 @@ func BuildConfigurationFiles(pooler *apiv1.Pooler, secrets *Secrets) (Configurat
 		parameters["server_tls_key_file"] = serverTLSKeyPath
 	}
 
+	applyURIServerTLSFromDSNIfUnset(pooler, parameters, secrets)
+
+	databasesLine, err := buildDatabasesLineForPooler(pooler, secrets)
+	if err != nil {
+		return nil, err
+	}
+
 	templateData := struct {
 		Pooler            *apiv1.Pooler
 		AuthQuery         string
@@ -214,8 +224,10 @@ func BuildConfigurationFiles(pooler *apiv1.Pooler, secrets *Secrets) (Configurat
 		AuthDBName        string
 		Parameters        string
 		PgHba             []string
+		DatabasesLine     string
 	}{
 		Pooler:            pooler,
+		DatabasesLine:     databasesLine,
 		AuthQuery:         pooler.GetAuthQuery(),
 		AuthQueryUser:     authQueryUser,
 		AuthQueryPassword: authQueryPassword,
@@ -261,4 +273,104 @@ func BuildConfigurationFiles(pooler *apiv1.Pooler, secrets *Secrets) (Configurat
 	}
 
 	return files, nil
+}
+
+// buildDatabasesLineForPooler returns the PgBouncer [databases] line for the wildcard
+// entry (connection to the backend).
+func buildDatabasesLineForPooler(pooler *apiv1.Pooler, secrets *Secrets) (string, error) {
+	if pooler.IsURIMode() {
+		if secrets == nil || secrets.PostgresURI == nil {
+			return "", fmt.Errorf("postgres URI secret not loaded")
+		}
+		key := pooler.GetPostgresURISecretKey()
+		dsn, ok := secrets.PostgresURI.Data[key]
+		if !ok {
+			return "", fmt.Errorf("missing key %q in postgres URI secret", key)
+		}
+		if len(dsn) == 0 {
+			return "", fmt.Errorf("empty postgres URI in secret key %q", key)
+		}
+		return buildDatabasesLineFromConnectionString(string(dsn))
+	}
+	if pooler.Spec.Cluster == nil || pooler.Spec.Cluster.Name == "" {
+		return "", fmt.Errorf("pooler is missing cluster.name and postgresUriSecret")
+	}
+	poolerType := pooler.Spec.Type
+	if poolerType == "" {
+		poolerType = apiv1.PoolerTypeRW
+	}
+	return fmt.Sprintf("* = host=%s-%s", pooler.Spec.Cluster.Name, poolerType), nil
+}
+
+func buildDatabasesLineFromConnectionString(dsn string) (string, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return "", fmt.Errorf("parsing postgres connection string: %w", err)
+	}
+	host := cfg.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := cfg.Port
+	if port == 0 {
+		port = 5432
+	}
+	dbname := cfg.Database
+	if dbname == "" {
+		dbname = "postgres"
+	}
+	var b strings.Builder
+	b.WriteString("* = host=")
+	b.WriteString(host)
+	b.WriteString(" port=")
+	b.WriteString(strconv.FormatUint(uint64(port), 10))
+	b.WriteString(" dbname=")
+	b.WriteString(dbname)
+	if cfg.User != "" {
+		b.WriteString(" user=")
+		b.WriteString(cfg.User)
+	}
+	return b.String(), nil
+}
+
+func applyURIServerTLSFromDSNIfUnset(
+	pooler *apiv1.Pooler,
+	parameters map[string]string,
+	secrets *Secrets,
+) {
+	if !pooler.IsURIMode() || secrets == nil || secrets.PostgresURI == nil {
+		return
+	}
+	if p := pooler.Spec.PgBouncer; p != nil && p.Parameters != nil {
+		if _, set := p.Parameters["server_tls_sslmode"]; set {
+			return
+		}
+	}
+	key := pooler.GetPostgresURISecretKey()
+	dsn, ok := secrets.PostgresURI.Data[key]
+	if !ok {
+		return
+	}
+	if m := extractSSLModeFromConnectionString(string(dsn)); m != "" {
+		parameters["server_tls_sslmode"] = m
+	}
+}
+
+// extractSSLModeFromConnectionString returns the sslmode query parameter for URIs, or
+// a libpq-style "sslmode=value" token in key=value DSNs.
+func extractSSLModeFromConnectionString(s string) string {
+	if u, err := url.Parse(s); err == nil {
+		if u.Scheme == "postgres" || u.Scheme == "postgresql" {
+			if m := u.Query().Get("sslmode"); m != "" {
+				return m
+			}
+		}
+	}
+	for _, part := range strings.Fields(s) {
+		part = strings.TrimSpace(part)
+		if after, ok := strings.CutPrefix(part, "sslmode="); ok {
+			return strings.Trim(after, `"'`)
+		}
+	}
+	return ""
 }

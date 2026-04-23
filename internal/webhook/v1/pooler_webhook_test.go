@@ -85,13 +85,13 @@ var _ = Describe("Pooler validation", func() {
 		Expect(v.validatePgBouncer(pooler)).To(BeEmpty())
 	})
 
-	It("doesn't allow not specifying a cluster name", func() {
+	It("doesn't allow not specifying a cluster or postgres URI", func() {
 		pooler := &apiv1.Pooler{
 			Spec: apiv1.PoolerSpec{
-				Cluster: apiv1.LocalObjectReference{Name: ""},
+				Cluster: &apiv1.LocalObjectReference{Name: ""},
 			},
 		}
-		Expect(v.validateCluster(pooler)).NotTo(BeEmpty())
+		Expect(v.validatePoolerTarget(pooler)).NotTo(BeEmpty())
 	})
 
 	It("doesn't allow to have a pooler with the same name of the cluster", func() {
@@ -100,21 +100,21 @@ var _ = Describe("Pooler validation", func() {
 				Name: "test",
 			},
 			Spec: apiv1.PoolerSpec{
-				Cluster: apiv1.LocalObjectReference{
+				Cluster: &apiv1.LocalObjectReference{
 					Name: "test",
 				},
 			},
 		}
-		Expect(v.validateCluster(pooler)).NotTo(BeEmpty())
+		Expect(v.validatePoolerTarget(pooler)).NotTo(BeEmpty())
 	})
 
 	It("doesn't complain when specifying a cluster name", func() {
 		pooler := &apiv1.Pooler{
 			Spec: apiv1.PoolerSpec{
-				Cluster: apiv1.LocalObjectReference{Name: "cluster-example"},
+				Cluster: &apiv1.LocalObjectReference{Name: "cluster-example"},
 			},
 		}
-		Expect(v.validateCluster(pooler)).To(BeEmpty())
+		Expect(v.validatePoolerTarget(pooler)).To(BeEmpty())
 	})
 
 	It("does complain when given a fixed parameter", func() {

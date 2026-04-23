@@ -40,6 +40,9 @@ type Secrets struct {
 
 	// The CA that will be used to validate the connections to PostgreSQL
 	ServerCA *corev1.Secret
+
+	// The secret holding the backend postgresql / postgres connection URI (URI / standalone mode)
+	PostgresURI *corev1.Secret
 }
 
 // ConfigurationFiles is a set of configuration files that are needed for

@@ -141,7 +141,7 @@ func newFakePooler(k8sClient client.Client, cluster *apiv1.Cluster) *apiv1.Poole
 			Labels:      map[string]string{},
 		},
 		Spec: apiv1.PoolerSpec{
-			Cluster: apiv1.LocalObjectReference{
+			Cluster: &apiv1.LocalObjectReference{
 				Name: cluster.Name,
 			},
 			Type:      "rw",

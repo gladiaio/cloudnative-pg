@@ -76,3 +76,39 @@ var _ = Describe("Pooler GetServiceAccountName", func() {
 		Expect(pooler.GetServiceAccountName()).To(Equal("my-pooler"))
 	})
 })
+
+var _ = Describe("Pooler mode helpers", func() {
+	It("detects cluster mode from spec.cluster.name", func() {
+		p := &Pooler{
+			ObjectMeta: metav1.ObjectMeta{Name: "p"},
+			Spec: PoolerSpec{
+				Cluster: &LocalObjectReference{Name: "c"},
+			},
+		}
+		Expect(p.IsClusterMode()).To(BeTrue())
+		Expect(p.IsURIMode()).To(BeFalse())
+		Expect(p.GetInstanceLabelName()).To(Equal("c"))
+	})
+
+	It("detects URI mode from spec.postgresUriSecret", func() {
+		p := &Pooler{
+			ObjectMeta: metav1.ObjectMeta{Name: "p"},
+			Spec: PoolerSpec{
+				PostgresURISecret: &PostgresURISecret{Name: "uri-sec"},
+			},
+		}
+		Expect(p.IsURIMode()).To(BeTrue())
+		Expect(p.IsClusterMode()).To(BeFalse())
+		Expect(p.GetInstanceLabelName()).To(Equal("p"))
+	})
+
+	It("treats URI mode as not automated integration", func() {
+		p := &Pooler{
+			Spec: PoolerSpec{
+				PostgresURISecret: &PostgresURISecret{Name: "s"},
+				PgBouncer:         &PgBouncerSpec{},
+			},
+		}
+		Expect(p.IsAutomatedIntegration()).To(BeFalse())
+	})
+})

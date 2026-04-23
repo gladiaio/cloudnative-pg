@@ -111,3 +111,28 @@ func GetSecurityContext(cluster *apiv1.Cluster) *corev1.SecurityContext {
 
 	return definedContext
 }
+
+// GetPoolerContainerSecurityContext returns the container SecurityContext for PgBouncer
+// when the pooler may be in URI mode (no Cluster). When cluster is non-nil, it delegates
+// to [GetSecurityContext].
+func GetPoolerContainerSecurityContext(cluster *apiv1.Cluster) *corev1.SecurityContext {
+	if cluster != nil {
+		return GetSecurityContext(cluster)
+	}
+	trueValue := true
+	falseValue := false
+	return &corev1.SecurityContext{
+		SeccompProfile: &corev1.SeccompProfile{
+			Type: corev1.SeccompProfileTypeRuntimeDefault,
+		},
+		Capabilities: &corev1.Capabilities{
+			Drop: []corev1.Capability{
+				"ALL",
+			},
+		},
+		Privileged:               &falseValue,
+		RunAsNonRoot:             &trueValue,
+		ReadOnlyRootFilesystem:   &trueValue,
+		AllowPrivilegeEscalation: &falseValue,
+	}
+}

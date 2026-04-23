@@ -46,6 +46,10 @@ const (
 
 	// PoolerAuthDBName is the database name used to run the auth_query
 	PoolerAuthDBName = "postgres"
+
+	// DefaultPostgresURISecretKey is the default data key in the Secret that holds
+	// a postgresql:// or postgres:// connection URI (standalone / URI mode).
+	DefaultPostgresURISecretKey = "uri"
 )
 
 // PgBouncerPoolMode is the mode of PgBouncer
@@ -60,11 +64,32 @@ const (
 	PgBouncerPoolModeTransaction = PgBouncerPoolMode("transaction")
 )
 
+// PostgresURISecret references a Secret in the same namespace that holds a
+// postgresql:// or postgres:// connection URI. Mutually exclusive with `cluster`.
+type PostgresURISecret struct {
+	// Name of the Secret
+	// +kubebuilder:validation:Required
+	Name string `json:"name"`
+
+	// Key within the Secret for the connection URI. Default: "uri"
+	// +optional
+	Key string `json:"key,omitempty"`
+}
+
 // PoolerSpec defines the desired state of Pooler
+//
+// +kubebuilder:validation:XValidation:rule="(has(self.postgresUriSecret) && has(self.postgresUriSecret.name) && size(self.postgresUriSecret.name) > 0 && (!has(self.cluster) || !has(self.cluster.name) || size(self.cluster.name) == 0)) || (has(self.cluster) && has(self.cluster.name) && size(self.cluster.name) > 0 && (!has(self.postgresUriSecret) || !has(self.postgresUriSecret.name) || size(self.postgresUriSecret.name) == 0))",message="exactly one of spec.cluster.name or spec.postgresUriSecret.name must be set"
 type PoolerSpec struct {
 	// This is the cluster reference on which the Pooler will work.
 	// Pooler name should never match with any cluster name within the same namespace.
-	Cluster LocalObjectReference `json:"cluster"`
+	// Set `postgresUriSecret` instead for a standalone pooler (no Cluster resource).
+	// +optional
+	Cluster *LocalObjectReference `json:"cluster,omitempty"`
+
+	// Reference to a Secret (same namespace) whose key contains a postgresql:// or
+	// postgres:// URI for the backend. Mutually exclusive with `cluster`.
+	// +optional
+	PostgresURISecret *PostgresURISecret `json:"postgresUriSecret,omitempty"`
 
 	// Type of service to forward traffic to. Default: `rw`.
 	// +kubebuilder:default:=rw
@@ -262,6 +287,10 @@ type PoolerSecrets struct {
 	// The version of the secrets used by PgBouncer
 	// +optional
 	PgBouncerSecrets *PgBouncerSecrets `json:"pgBouncerSecrets,omitempty"`
+
+	// The Secret holding the backend PostgreSQL connection URI (URI mode)
+	// +optional
+	PostgresURI SecretVersion `json:"postgresUri,omitempty"`
 }
 
 // PgBouncerSecrets contains the versions of the secrets used

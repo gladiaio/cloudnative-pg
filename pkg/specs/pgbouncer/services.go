@@ -32,19 +32,20 @@ import (
 )
 
 // Service create the specification for the service of
-// pgbouncer
+// pgbouncer. Cluster may be nil in URI (standalone) mode.
 func Service(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*corev1.Service, error) {
 	poolerHash, err := hash.ComputeVersionedHash(pooler.Spec, 3)
 	if err != nil {
 		return nil, err
 	}
 
+	instanceName := pooler.GetInstanceLabelName()
 	serviceTemplate := servicespec.NewFrom(pooler.Spec.ServiceTemplate).
 		WithLabel(utils.PgbouncerNameLabel, pooler.Name).
-		WithLabel(utils.ClusterLabelName, cluster.Name).
+		WithLabel(utils.ClusterLabelName, instanceName).
 		WithLabel(utils.PodRoleLabelName, string(utils.PodRolePooler)).
 		WithLabel(utils.KubernetesAppLabelName, utils.AppName).
-		WithLabel(utils.KubernetesAppInstanceLabelName, cluster.Name).
+		WithLabel(utils.KubernetesAppInstanceLabelName, instanceName).
 		WithLabel(utils.KubernetesAppComponentLabelName, utils.PoolerComponentName).
 		WithLabel(utils.KubernetesAppManagedByLabelName, utils.ManagerName).
 		WithAnnotation(utils.PoolerSpecHashAnnotationName, poolerHash).

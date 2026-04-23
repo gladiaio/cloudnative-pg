@@ -40,8 +40,17 @@ import (
 	"github.com/cloudnative-pg/cloudnative-pg/pkg/utils/hash"
 )
 
+// poolerPodSeccomp returns the seccomp profile for a pooler pod (cluster or URI mode).
+func poolerPodSeccomp(cluster *apiv1.Cluster) *corev1.SeccompProfile {
+	if cluster != nil {
+		return cluster.GetSeccompProfile()
+	}
+	return &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}
+}
+
 // Deployment create the deployment of pgbouncer, given
-// the configurations we have in the pooler specifications
+// the configurations we have in the pooler specifications. Cluster may be nil
+// in URI (standalone) mode.
 func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deployment, error) {
 	operatorImageName := config.Current.OperatorImageName
 
@@ -50,19 +59,23 @@ func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deploymen
 		return nil, err
 	}
 
+	instanceName := pooler.GetInstanceLabelName()
+	serverCAName := pooler.GetServerCASecretNameOrDefault(cluster)
+	serverTLSName := pooler.GetServerTLSSecretNameOrDefault(cluster)
+
 	podTemplate := podspec.NewFrom(pooler.Spec.Template).
 		WithLabel(utils.PgbouncerNameLabel, pooler.Name).
-		WithLabel(utils.ClusterLabelName, cluster.Name).
+		WithLabel(utils.ClusterLabelName, instanceName).
 		WithLabel(utils.PodRoleLabelName, string(utils.PodRolePooler)).
 		WithLabel(utils.KubernetesAppLabelName, utils.AppName).
-		WithLabel(utils.KubernetesAppInstanceLabelName, cluster.Name).
+		WithLabel(utils.KubernetesAppInstanceLabelName, instanceName).
 		WithLabel(utils.KubernetesAppComponentLabelName, utils.PoolerComponentName).
 		WithLabel(utils.KubernetesAppManagedByLabelName, utils.ManagerName).
 		WithVolume(&corev1.Volume{
 			Name: "ca",
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
-					SecretName: cluster.GetServerCASecretName(),
+					SecretName: serverCAName,
 				},
 			},
 		}).
@@ -70,11 +83,11 @@ func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deploymen
 			Name: "server-tls",
 			VolumeSource: corev1.VolumeSource{
 				Secret: &corev1.SecretVolumeSource{
-					SecretName: cluster.GetServerTLSSecretName(),
+					SecretName: serverTLSName,
 				},
 			},
 		}).
-		WithSecurityContext(createPodSecurityContext(cluster.GetSeccompProfile(), 998, 996), true).
+		WithSecurityContext(createPodSecurityContext(poolerPodSeccomp(cluster), 998, 996), true).
 		WithContainerImage("pgbouncer", config.Current.PgbouncerImageName, false).
 		WithContainerCommand("pgbouncer", []string{
 			"/controller/manager",
@@ -95,7 +108,7 @@ func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deploymen
 			true).
 		WithInitContainerResources(specs.BootstrapControllerContainerName, pooler.GetResourcesRequirements(), false).
 		WithInitContainerSecurityContext(specs.BootstrapControllerContainerName,
-			specs.GetSecurityContext(cluster), true).
+			specs.GetPoolerContainerSecurityContext(cluster), true).
 		WithVolume(&corev1.Volume{
 			Name: "scratch-data",
 			VolumeSource: corev1.VolumeSource{
@@ -119,7 +132,7 @@ func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deploymen
 			Name:  "PSQL_HISTORY",
 			Value: path.Join(postgres.TemporaryDirectory, ".psql_history"),
 		}, false).
-		WithContainerSecurityContext("pgbouncer", specs.GetSecurityContext(cluster), true).
+		WithContainerSecurityContext("pgbouncer", specs.GetPoolerContainerSecurityContext(cluster), true).
 		WithServiceAccountName(pooler.GetServiceAccountName(), true).
 		WithReadinessProbe("pgbouncer", &corev1.Probe{
 			TimeoutSeconds: 5,
@@ -136,11 +149,11 @@ func Deployment(pooler *apiv1.Pooler, cluster *apiv1.Cluster) (*appsv1.Deploymen
 			Name:      pooler.Name,
 			Namespace: pooler.Namespace,
 			Labels: map[string]string{
-				utils.ClusterLabelName:                cluster.Name,
+				utils.ClusterLabelName:                instanceName,
 				utils.PgbouncerNameLabel:              pooler.Name,
 				utils.PodRoleLabelName:                string(utils.PodRolePooler),
 				utils.KubernetesAppLabelName:          utils.AppName,
-				utils.KubernetesAppInstanceLabelName:  cluster.Name,
+				utils.KubernetesAppInstanceLabelName:  instanceName,
 				utils.KubernetesAppComponentLabelName: utils.PoolerComponentName,
 				utils.KubernetesAppManagedByLabelName: utils.ManagerName,
 			},

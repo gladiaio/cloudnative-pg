@@ -220,9 +220,15 @@ func (r *PoolerReconciler) waitForPrerequisites(
 	contextLogger := log.FromContext(ctx)
 	waitResult := &ctrl.Result{RequeueAfter: 30 * time.Second}
 
-	if resources.Cluster == nil {
+	if pooler.IsClusterMode() && resources.Cluster == nil {
 		contextLogger.Info("Cluster not found, will retry in 30 seconds",
 			"cluster", pooler.Spec.Cluster.Name)
+		return waitResult
+	}
+
+	if pooler.IsURIMode() && resources.PostgresURISecret == nil {
+		contextLogger.Info("Postgres URI secret not found, will retry in 30 seconds",
+			"secret", pooler.GetPostgresURISecretName())
 		return waitResult
 	}
 
@@ -325,6 +331,14 @@ func getPoolersUsingSecret(poolers apiv1.PoolerList, secret *corev1.Secret) (req
 					Namespace: pooler.Namespace,
 				},
 			)
+			continue
+		}
+
+		if pooler.GetPostgresURISecretName() == secret.Name {
+			requests = append(requests, types.NamespacedName{
+				Name:      pooler.Name,
+				Namespace: pooler.Namespace,
+			})
 			continue
 		}
 	}

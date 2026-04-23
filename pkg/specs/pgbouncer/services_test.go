@@ -46,6 +46,7 @@ var _ = Describe("Pooler Service", func() {
 				Namespace: "test-namespace",
 			},
 			Spec: apiv1.PoolerSpec{
+				Cluster: &apiv1.LocalObjectReference{Name: "test-cluster"},
 				ServiceTemplate: &apiv1.ServiceTemplateSpec{
 					Spec: corev1.ServiceSpec{
 						Type: corev1.ServiceTypeClusterIP,

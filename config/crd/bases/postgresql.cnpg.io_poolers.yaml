@@ -55,6 +55,7 @@ spec:
                 description: |-
                   This is the cluster reference on which the Pooler will work.
                   Pooler name should never match with any cluster name within the same namespace.
+                  Set `postgresUriSecret` instead for a standalone pooler (no Cluster resource).
                 properties:
                   name:
                     description: Name of the referent.
@@ -402,6 +403,21 @@ spec:
                     required:
                     - name
                     type: object
+                type: object
+              postgresUriSecret:
+                description: |-
+                  Reference to a Secret (same namespace) whose key contains a postgresql:// or
+                  postgres:// URI for the backend. Mutually exclusive with `cluster`.
+                properties:
+                  key:
+                    description: 'Key within the Secret for the connection URI. Default:
+                      "uri"'
+                    type: string
+                  name:
+                    description: Name of the Secret
+                    type: string
+                required:
+                - name
                 type: object
               serviceAccountName:
                 description: |-
@@ -9296,9 +9312,17 @@ spec:
                 - r
                 type: string
             required:
-            - cluster
             - pgbouncer
             type: object
+            x-kubernetes-validations:
+            - message: exactly one of spec.cluster.name or spec.postgresUriSecret.name
+                must be set
+              rule: (has(self.postgresUriSecret) && has(self.postgresUriSecret.name)
+                && size(self.postgresUriSecret.name) > 0 && (!has(self.cluster) ||
+                !has(self.cluster.name) || size(self.cluster.name) == 0)) || (has(self.cluster)
+                && has(self.cluster.name) && size(self.cluster.name) > 0 && (!has(self.postgresUriSecret)
+                || !has(self.postgresUriSecret.name) || size(self.postgresUriSecret.name)
+                == 0))
           status:
             description: |-
               Most recently observed status of the Pooler. This data may not be up to
@@ -9345,6 +9369,17 @@ spec:
                             description: The ResourceVersion of the secret
                             type: string
                         type: object
+                    type: object
+                  postgresUri:
+                    description: The Secret holding the backend PostgreSQL connection
+                      URI (URI mode)
+                    properties:
+                      name:
+                        description: The name of the secret
+                        type: string
+                      version:
+                        description: The ResourceVersion of the secret
+                        type: string
                     type: object
                   serverCA:
                     description: The server CA secret version
