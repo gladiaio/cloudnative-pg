@@ -92,13 +92,9 @@ func getSecrets(ctx context.Context, client ctrl.Client, pooler *apiv1.Pooler) (
 	result.ClientCA = &clientCASecret
 
 	if pooler.IsURIMode() {
-		uriName := pooler.GetPostgresURISecretName()
-		if uriName == "" {
-			return nil, fmt.Errorf("uri mode with empty postgres URI secret name")
-		}
 		var uriSecret corev1.Secret
 		if err := client.Get(ctx, types.NamespacedName{
-			Name:      uriName,
+			Name:      pooler.GetPostgresURISecretName(),
 			Namespace: pooler.Namespace,
 		}, &uriSecret); err != nil {
 			return nil, fmt.Errorf("while getting postgres URI secret: %w", err)
